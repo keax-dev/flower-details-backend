@@ -43,6 +43,11 @@ public class RetrieveUsersUseCase {
 	}
 
 	@Transactional(readOnly = true)
+	public PageResult<UserProfile> listCustomers(PageRequest pageRequest) {
+		return profiles(userRepository.findAllByRole(UserRole.CUSTOMER, pageRequest));
+	}
+
+	@Transactional(readOnly = true)
 	public PageResult<UserProfile> listStaff(PageRequest pageRequest) {
 		return profiles(userRepository.findAllByRoleIn(List.of(UserRole.ADMIN, UserRole.OPERATOR), pageRequest));
 	}

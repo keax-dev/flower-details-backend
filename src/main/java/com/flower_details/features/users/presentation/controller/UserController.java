@@ -75,6 +75,18 @@ class UserController {
 		);
 	}
 
+	@GetMapping("/api/users/customers")
+	@PreAuthorize("hasRole('ADMIN')")
+	PageResponse<UserResponse> listCustomers(
+			@RequestParam(defaultValue = "0") @PositiveOrZero int page,
+			@RequestParam(defaultValue = "20") @Positive @Max(100) int size
+	) {
+		return PageResponse.from(
+				retrieveUsersUseCase.listCustomers(new PageRequest(page, size)),
+				UserResponse::from
+		);
+	}
+
 	@GetMapping("/api/users/staff")
 	@PreAuthorize("hasRole('ADMIN')")
 	PageResponse<UserResponse> listStaff(
