@@ -19,7 +19,7 @@ import java.util.Optional;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 
 import jakarta.persistence.criteria.Predicate;
 
@@ -29,6 +29,7 @@ class JpaOrderRepository implements OrderRepository {
 
 	private final SpringDataOrderJpaRepository repository;
 	private final EntityManager entityManager;
+	private final ZoneId businessZoneId;
 
 	@Override
 	public Order save(Order order) {
@@ -68,12 +69,12 @@ class JpaOrderRepository implements OrderRepository {
 			}
 			if (criteria.createdFrom() != null) {
 				predicates.add(builder.greaterThanOrEqualTo(
-						root.get("createdAt"), criteria.createdFrom().atStartOfDay().toInstant(ZoneOffset.UTC)
+						root.get("createdAt"), criteria.createdFrom().atStartOfDay(businessZoneId).toInstant()
 				));
 			}
 			if (criteria.createdTo() != null) {
 				predicates.add(builder.lessThan(
-						root.get("createdAt"), criteria.createdTo().plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
+						root.get("createdAt"), criteria.createdTo().plusDays(1).atStartOfDay(businessZoneId).toInstant()
 				));
 			}
 			if (criteria.query() != null) {
