@@ -8,9 +8,11 @@ import com.flower_details.features.users.application.usecase.PatchActivateUserUs
 import com.flower_details.features.users.application.usecase.PatchDeactivateUserUseCase;
 import com.flower_details.features.users.application.usecase.RetrieveUsersUseCase;
 import com.flower_details.features.users.application.usecase.UpdateOperatorUseCase;
+import com.flower_details.features.users.application.usecase.UpdateCustomerProfileUseCase;
 import com.flower_details.features.users.presentation.dto.request.CreateOperatorRequest;
 import com.flower_details.features.users.presentation.dto.request.CreateStaffRequest;
 import com.flower_details.features.users.presentation.dto.request.UpdateOperatorRequest;
+import com.flower_details.features.users.presentation.dto.request.UpdateCustomerProfileRequest;
 import com.flower_details.features.users.presentation.dto.response.UserResponse;
 import com.flower_details.shared.domain.pagination.PageRequest;
 import com.flower_details.shared.presentation.PageResponse;
@@ -42,6 +44,7 @@ class UserController {
 	private final CreateOperatorUseCase createOperatorUseCase;
 	private final CreateStaffUseCase createStaffUseCase;
 	private final UpdateOperatorUseCase updateOperatorUseCase;
+	private final UpdateCustomerProfileUseCase updateCustomerProfileUseCase;
 	private final PatchActivateUserUseCase patchActivateUserUseCase;
 	private final PatchDeactivateUserUseCase patchDeactivateUserUseCase;
 	private final DeleteUserUseCase deleteUserUseCase;
@@ -49,6 +52,15 @@ class UserController {
 	@GetMapping("/api/me")
 	UserResponse me(@AuthenticationPrincipal AuthenticatedUser principal) {
 		return UserResponse.from(retrieveUsersUseCase.byId(principal.id()));
+	}
+
+	@PutMapping("/api/me")
+	@PreAuthorize("hasRole('CUSTOMER')")
+	UserResponse updateMe(
+			@AuthenticationPrincipal AuthenticatedUser principal,
+			@Valid @RequestBody UpdateCustomerProfileRequest request
+	) {
+		return UserResponse.from(updateCustomerProfileUseCase.execute(principal.id(), request.toCommand()));
 	}
 
 	@GetMapping("/api/users")
