@@ -21,6 +21,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -160,6 +162,60 @@ class OrderApiIntegrationTests {
 				.andExpect(jsonPath("$.length()").value(2))
 				.andExpect(jsonPath("$[1].action").value("CANCELLED"))
 				.andExpect(jsonPath("$[1].details").value("El cliente cambio de opinion"));
+	}
+
+	@Test
+	void filtersAdministrativeOrdersByCustomerOperatorAndDateAndSortsByTotal() throws Exception {
+		String suffix = UUID.randomUUID().toString();
+		Cookie customerCookie = registerCustomer("filter-customer-" + suffix + "@flowerdetails.test");
+		Cookie anotherCustomerCookie = registerCustomer("filter-other-" + suffix + "@flowerdetails.test");
+		String operatorEmail = "filter-operator-" + suffix + "@flowerdetails.test";
+		Cookie operatorCookie = createStaffAndLogin(operatorEmail, UserRole.OPERATOR);
+		Cookie adminCookie = createStaffAndLogin("filter-admin-" + suffix + "@flowerdetails.test", UserRole.ADMIN);
+		Long customerId = userRepository.findByEmail("filter-customer-" + suffix + "@flowerdetails.test").orElseThrow().id();
+		Long operatorId = userRepository.findByEmail(operatorEmail).orElseThrow().id();
+		CsrfTestToken csrf = CsrfTestToken.obtain(mockMvc);
+		Product cheaper = createProduct(suffix + "-cheap", new BigDecimal("12.00"));
+		Product expensive = createProduct(suffix + "-expensive", new BigDecimal("34.00"));
+		Long cheaperOrderId = addToCartAndCreateOrder(customerCookie, csrf, cheaper.id());
+		Long expensiveOrderId = addToCartAndCreateOrder(customerCookie, csrf, expensive.id());
+		addToCartAndCreateOrder(anotherCustomerCookie, csrf, cheaper.id());
+		mockMvc.perform(patch("/api/orders/{id}/assign", cheaperOrderId)
+				.cookie(operatorCookie, csrf.cookie())
+				.header(csrf.headerName(), csrf.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{}"))
+				.andExpect(status().isOk());
+
+		String today = LocalDate.now(ZoneId.of("America/Guayaquil")).toString();
+		mockMvc.perform(get("/api/orders")
+				.cookie(adminCookie)
+				.param("customerId", customerId.toString())
+				.param("operatorId", operatorId.toString())
+				.param("status", "ASSIGNED")
+				.param("fulfillmentType", "PICKUP")
+				.param("createdFrom", today)
+				.param("createdTo", today))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items.length()").value(1))
+				.andExpect(jsonPath("$.items[0].id").value(cheaperOrderId));
+
+		mockMvc.perform(get("/api/orders")
+				.cookie(adminCookie)
+				.param("customerId", customerId.toString())
+				.param("sortBy", "total")
+				.param("direction", "asc"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items.length()").value(2))
+				.andExpect(jsonPath("$.items[0].id").value(cheaperOrderId))
+				.andExpect(jsonPath("$.items[1].id").value(expensiveOrderId));
+
+		mockMvc.perform(get("/api/orders")
+				.cookie(adminCookie)
+				.param("customerId", customerId.toString())
+				.param("createdTo", "2000-01-01"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items").isEmpty());
 	}
 
 	private Long addToCartAndCreateOrder(Cookie customerCookie, CsrfTestToken csrfToken, Long productId) throws Exception {

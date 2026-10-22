@@ -18,12 +18,15 @@ import com.flower_details.features.order.domain.model.OrderStatus;
 import com.flower_details.features.product.domain.model.Product;
 import com.flower_details.features.product.domain.repository.ProductRepository;
 import com.flower_details.features.users.domain.model.User;
+import com.flower_details.features.users.domain.model.Person;
 import com.flower_details.features.users.domain.model.UserRole;
+import com.flower_details.features.users.domain.repository.PersonRepository;
 import com.flower_details.features.users.domain.repository.UserRepository;
 import com.flower_details.shared.domain.DomainException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -64,13 +67,20 @@ class OrderApplicationServiceIntegrationTests {
 	@Autowired
 	private UserRepository userRepository;
 
+	@Autowired
+	private PersonRepository personRepository;
+
 	@Test
+	@Transactional
 	void createsAnOrderWithPriceSnapshotAndOnlyItsOperatorCanAdvanceIt() {
 		String suffix = UUID.randomUUID().toString();
 		User customer = userRepository.save(User.registerCustomer("customer-" + suffix + "@flowerdetails.test", "hash"));
 		User admin = userRepository.save(User.createStaff("admin-" + suffix + "@flowerdetails.test", "hash", UserRole.ADMIN));
 		User assignedOperator = userRepository.save(User.createStaff("operator-a-" + suffix + "@flowerdetails.test", "hash", UserRole.OPERATOR));
 		User anotherOperator = userRepository.save(User.createStaff("operator-b-" + suffix + "@flowerdetails.test", "hash", UserRole.OPERATOR));
+		for (User user : new User[]{customer, admin, assignedOperator, anotherOperator}) {
+			personRepository.save(Person.create(user.id(), "Usuario", "De prueba", null, null));
+		}
 		Category category = categoryRepository.save(Category.create("Pedidos " + suffix, "Categoria de prueba", true));
 		Product product = productRepository.save(Product.create(
 				category.id(), "Ramo " + suffix, "Detalle de prueba", new BigDecimal("24.50"), true
