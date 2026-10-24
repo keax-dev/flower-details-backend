@@ -88,7 +88,7 @@ class OrderApplicationServiceIntegrationTests {
 
 		addCartItemUseCase.execute(customer.id(), new AddCartItemCommand(product.id(), 2));
 		OrderView order = createOrderUseCase.execute(customer.id(), new CreateOrderCommand(
-				FulfillmentType.PICKUP, "Cliente", "0999999999", null, "Sin envoltura adicional"
+				FulfillmentType.PICKUP, "Cliente", "0999999999", null, "Sin envoltura adicional", true, "2026-10-22"
 		));
 
 		assertThat(order.status()).isEqualTo(OrderStatus.GENERATED);

@@ -7,6 +7,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -28,6 +29,9 @@ class AuthCookieIntegrationTests {
 
 	@Autowired
 	private MockMvc mockMvc;
+
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
 
 	@Test
 	void csrfEndpointReturnsTheSameTokenStoredInCookieForSpaClients() throws Exception {
@@ -57,7 +61,9 @@ class AuthCookieIntegrationTests {
 								  "email": "%s",
 								  "password": "Password123",
 								  "phone": "0999999999",
-								  "documentNumber": "%s"
+								  "documentNumber": "%s",
+								  "termsAccepted": true,
+								  "termsVersion": "2026-10-22"
 								}
 								""".formatted(email, documentNumber)))
 				.andExpect(status().isCreated())
@@ -77,11 +83,36 @@ class AuthCookieIntegrationTests {
 				.doesNotContain("Secure");
 		assertThat(responseBody).doesNotContain("accessToken");
 		assertThat(accessCookie).isNotNull();
+		assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM terms_acceptances WHERE context = 'REGISTRATION' AND terms_version = '2026-10-22' AND user_id = (SELECT id FROM users WHERE email = ?)", Integer.class, email)).isEqualTo(1);
 
 		mockMvc.perform(get("/api/me").cookie(accessCookie))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.email").value(email))
 				.andExpect(jsonPath("$.names").value("Cliente"));
+	}
+
+	@Test
+	void registrationRequiresCurrentTermsWithoutCreatingAnAccount() throws Exception {
+		String email = "no-terms-" + UUID.randomUUID() + "@flowerdetails.test";
+		mockMvc.perform(post("/api/auth/register")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"names":"Cliente","lastNames":"Demo","email":"%s","password":"Password123","termsAccepted":false,"termsVersion":"2026-10-22"}
+						""".formatted(email)))
+				.andExpect(status().isBadRequest());
+		assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM users WHERE email = ?", Integer.class, email)).isZero();
+	}
+
+	@Test
+	void registrationRejectsAnOutdatedTermsVersion() throws Exception {
+		String email = "old-terms-" + UUID.randomUUID() + "@flowerdetails.test";
+		mockMvc.perform(post("/api/auth/register")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"names":"Cliente","lastNames":"Demo","email":"%s","password":"Password123","termsAccepted":true,"termsVersion":"2025-01-01"}
+						""".formatted(email)))
+				.andExpect(status().isBadRequest());
+		assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM users WHERE email = ?", Integer.class, email)).isZero();
 	}
 
 	@Test

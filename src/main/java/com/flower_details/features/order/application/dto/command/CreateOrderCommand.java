@@ -7,6 +7,8 @@ public record CreateOrderCommand(
 		String contactName,
 		String contactPhone,
 		String deliveryAddress,
-		String additionalInstructions
+		String additionalInstructions,
+		boolean termsAccepted,
+		String termsVersion
 ) {
 }

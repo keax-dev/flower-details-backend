@@ -6,6 +6,8 @@ public record RegisterCustomerCommand(
 		String email,
 		String password,
 		String phone,
-		String documentNumber
+		String documentNumber,
+		boolean termsAccepted,
+		String termsVersion
 ) {
 }

@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -42,6 +43,9 @@ class OrderApiIntegrationTests {
 	private MockMvc mockMvc;
 
 	@Autowired
+	private JdbcTemplate jdbcTemplate;
+
+	@Autowired
 	private CategoryRepository categoryRepository;
 
 	@Autowired
@@ -65,6 +69,7 @@ class OrderApiIntegrationTests {
 		Product product = createProduct(suffix, new BigDecimal("32.50"));
 
 		Long orderId = addToCartAndCreateOrder(customerCookie, csrfToken, product.id());
+		assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM terms_acceptances WHERE order_id = ? AND context = 'CHECKOUT' AND terms_version = '2026-10-22'", Integer.class, orderId)).isEqualTo(1);
 
 		mockMvc.perform(get("/api/orders/my").cookie(customerCookie))
 				.andExpect(status().isOk())
@@ -134,6 +139,13 @@ class OrderApiIntegrationTests {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(orderPayload()))
 				.andExpect(status().isForbidden());
+
+		mockMvc.perform(post("/api/orders")
+						.cookie(ownerCookie, csrfToken.cookie())
+						.header(csrfToken.headerName(), csrfToken.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(orderPayload().replace("\"termsAccepted\": true", "\"termsAccepted\": false")))
+				.andExpect(status().isBadRequest());
 
 		Long orderId = createOrder(ownerCookie, csrfToken);
 
@@ -264,7 +276,9 @@ class OrderApiIntegrationTests {
 								  "names": "Cliente",
 								  "lastNames": "Pedidos",
 								  "email": "%s",
-								  "password": "Password123"
+								  "password": "Password123",
+								  "termsAccepted": true,
+								  "termsVersion": "2026-10-22"
 								}
 								""".formatted(email)))
 				.andExpect(status().isCreated())
@@ -302,7 +316,9 @@ class OrderApiIntegrationTests {
 				  "fulfillmentType": "PICKUP",
 				  "contactName": "Cliente Pedidos",
 				  "contactPhone": "0999999999",
-				  "additionalInstructions": "Entregar con tarjeta"
+				  "additionalInstructions": "Entregar con tarjeta",
+				  "termsAccepted": true,
+				  "termsVersion": "2026-10-22"
 				}
 				""";
 	}

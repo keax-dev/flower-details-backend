@@ -142,7 +142,9 @@ class CartIntegrationTests {
 								  "names": "Cliente",
 								  "lastNames": "Carrito",
 								  "email": "%s",
-								  "password": "Password123"
+								  "password": "Password123",
+								  "termsAccepted": true,
+								  "termsVersion": "2026-10-22"
 								}
 								""".formatted(email)))
 				.andExpect(status().isCreated())

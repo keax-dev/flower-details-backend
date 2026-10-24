@@ -4,6 +4,7 @@ import com.flower_details.features.auth.application.dto.command.RegisterCustomer
 import com.flower_details.shared.presentation.validation.StrongPassword;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 public record RegisterCustomerRequest(
@@ -28,10 +29,15 @@ public record RegisterCustomerRequest(
 		String phone,
 
 		@Size(max = 30, message = "El documento no puede superar 30 caracteres")
-		String documentNumber
+		String documentNumber,
+
+		@NotNull(message = "Debes indicar si aceptas los terminos y condiciones") Boolean termsAccepted,
+		String termsVersion
 ) {
 
 	public RegisterCustomerCommand toCommand() {
-		return new RegisterCustomerCommand(names, lastNames, email, password, phone, documentNumber);
+		return new RegisterCustomerCommand(
+				names, lastNames, email, password, phone, documentNumber, Boolean.TRUE.equals(termsAccepted), termsVersion
+		);
 	}
 }

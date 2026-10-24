@@ -6,6 +6,8 @@ import com.flower_details.features.cart.domain.model.Cart;
 import com.flower_details.features.cart.domain.model.CartItem;
 import com.flower_details.features.cart.domain.repository.CartItemRepository;
 import com.flower_details.features.cart.domain.repository.CartRepository;
+import com.flower_details.features.legal.application.service.TermsAcceptanceService;
+import com.flower_details.features.legal.domain.model.TermsAcceptanceContext;
 import com.flower_details.features.order.application.service.OrderNumberGenerator;
 import com.flower_details.features.order.domain.model.Order;
 import com.flower_details.features.order.domain.model.OrderAudit;
@@ -43,9 +45,11 @@ public class CreateOrderUseCase {
 	private final OrderAuditRepository orderAuditRepository;
 	private final OrderNumberGenerator orderNumberGenerator;
 	private final Clock clock;
+	private final TermsAcceptanceService termsAcceptanceService;
 
 	@Transactional
 	public OrderView execute(Long customerId, CreateOrderCommand command) {
+		termsAcceptanceService.validate(command.termsAccepted(), command.termsVersion());
 		Cart cart = cartRepository.findActiveByCustomerIdForUpdate(customerId)
 				.orElseThrow(() -> new DomainException("El carrito esta vacio"));
 		List<CartItem> cartItems = cartItemRepository.findActiveByCartId(cart.id());
@@ -63,6 +67,7 @@ public class CreateOrderUseCase {
 				cartItems.stream().map(CartItem::subtotal).reduce(BigDecimal.ZERO, BigDecimal::add),
 				command.contactName(), command.contactPhone(), command.deliveryAddress(), command.additionalInstructions()
 		));
+		termsAcceptanceService.record(customerId, order.id(), TermsAcceptanceContext.CHECKOUT, command.termsVersion());
 		orderAuditRepository.save(OrderAudit.create(
 				order.id(), customerId, OrderAuditAction.CREATED, null, order.status(), null, clock.instant()
 		));

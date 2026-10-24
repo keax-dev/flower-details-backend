@@ -3,6 +3,8 @@ package com.flower_details.features.auth.application.usecase;
 import com.flower_details.features.auth.application.dto.command.RegisterCustomerCommand;
 import com.flower_details.features.auth.application.dto.view.AuthResult;
 import com.flower_details.features.auth.application.service.AccessTokenService;
+import com.flower_details.features.legal.application.service.TermsAcceptanceService;
+import com.flower_details.features.legal.domain.model.TermsAcceptanceContext;
 import com.flower_details.features.users.application.dto.view.UserProfile;
 import com.flower_details.features.users.application.exception.EmailAlreadyRegisteredException;
 import com.flower_details.features.users.domain.model.Person;
@@ -22,9 +24,11 @@ public class RegisterCustomerUseCase {
 	private final PersonRepository personRepository;
 	private final PasswordService passwordService;
 	private final AccessTokenService accessTokenService;
+	private final TermsAcceptanceService termsAcceptanceService;
 
 	@Transactional
 	public AuthResult execute(RegisterCustomerCommand command) {
+		termsAcceptanceService.validate(command.termsAccepted(), command.termsVersion());
 		if (userRepository.existsByEmail(command.email())) {
 			throw new EmailAlreadyRegisteredException(command.email());
 		}
@@ -40,6 +44,7 @@ public class RegisterCustomerUseCase {
 				command.phone(),
 				command.documentNumber()
 		));
+		termsAcceptanceService.record(customer.id(), null, TermsAcceptanceContext.REGISTRATION, command.termsVersion());
 		return AuthResult.bearer(
 				accessTokenService.generate(customer),
 				accessTokenService.expirationSeconds(),

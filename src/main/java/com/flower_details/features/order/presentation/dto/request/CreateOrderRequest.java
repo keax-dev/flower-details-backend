@@ -10,7 +10,9 @@ public record CreateOrderRequest(
 		@NotBlank @Size(max = 160) String contactName,
 		@NotBlank @Size(max = 30) String contactPhone,
 		@Size(max = 500) String deliveryAddress,
-		@Size(max = 1_000) String additionalInstructions
+		@Size(max = 1_000) String additionalInstructions,
+		@NotNull(message = "Debes indicar si aceptas los terminos y condiciones") Boolean termsAccepted,
+		String termsVersion
 ) {
 
 	public CreateOrderCommand toCommand() {
@@ -19,7 +21,9 @@ public record CreateOrderRequest(
 				contactName,
 				contactPhone,
 				deliveryAddress,
-				additionalInstructions
+				additionalInstructions,
+				Boolean.TRUE.equals(termsAccepted),
+				termsVersion
 		);
 	}
 }
