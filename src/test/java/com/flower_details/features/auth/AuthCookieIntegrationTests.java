@@ -18,6 +18,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -32,6 +33,53 @@ class AuthCookieIntegrationTests {
 
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
+
+	@Test
+	void authenticatedRequestsPreserveCsrfCookieAcrossConsecutiveMutations() throws Exception {
+		String email = "csrf-stability-" + UUID.randomUUID() + "@flowerdetails.test";
+		var registered = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+				.content("""
+				{"names":"Cliente","lastNames":"Demo","email":"%s","password":"Password123","termsAccepted":true,"termsVersion":"2026-10-22"}
+				""".formatted(email))).andExpect(status().isCreated()).andReturn();
+		Cookie access = registered.getResponse().getCookie(ACCESS_COOKIE_NAME);
+		var csrf = com.flower_details.support.CsrfTestToken.obtain(mockMvc);
+		var restored = mockMvc.perform(get("/api/me").cookie(access, csrf.cookie()))
+				.andExpect(status().isOk()).andReturn();
+		assertThat(restored.getResponse().getCookie("XSRF-TOKEN")).isNull();
+		for (int attempt = 0; attempt < 3; attempt++) {
+			var updated = mockMvc.perform(put("/api/me").cookie(access, csrf.cookie())
+					.header(csrf.headerName(), csrf.token()).contentType(MediaType.APPLICATION_JSON)
+					.content("""
+					{"names":"Cliente","lastNames":"Demo","email":"%s","phone":"","documentNumber":""}
+					""".formatted(email))).andExpect(status().isOk()).andReturn();
+			assertThat(updated.getResponse().getCookie("XSRF-TOKEN")).isNull();
+		}
+	}
+
+	@Test
+	void successfulAuthenticationAndLogoutClearThePreviousCsrfCookie() throws Exception {
+		String email = "csrf-boundary-" + UUID.randomUUID() + "@flowerdetails.test";
+		var beforeRegistration = com.flower_details.support.CsrfTestToken.obtain(mockMvc);
+		var registered = mockMvc.perform(post("/api/auth/register").cookie(beforeRegistration.cookie())
+				.contentType(MediaType.APPLICATION_JSON).content("""
+				{"names":"Cliente","lastNames":"Demo","email":"%s","password":"Password123","termsAccepted":true,"termsVersion":"2026-10-22"}
+				""".formatted(email))).andExpect(status().isCreated()).andReturn();
+		assertThat(registered.getResponse().getCookie("XSRF-TOKEN").getMaxAge()).isZero();
+
+		var beforeLogin = com.flower_details.support.CsrfTestToken.obtain(mockMvc);
+		var loggedIn = mockMvc.perform(post("/api/auth/login").cookie(beforeLogin.cookie())
+				.contentType(MediaType.APPLICATION_JSON).content("""
+				{"email":"%s","password":"Password123"}
+				""".formatted(email))).andExpect(status().isOk()).andReturn();
+		assertThat(loggedIn.getResponse().getCookie("XSRF-TOKEN").getMaxAge()).isZero();
+
+		var beforeLogout = com.flower_details.support.CsrfTestToken.obtain(mockMvc);
+		var loggedOut = mockMvc.perform(post("/api/auth/logout")
+				.cookie(loggedIn.getResponse().getCookie(ACCESS_COOKIE_NAME), beforeLogout.cookie())
+				.header(beforeLogout.headerName(), beforeLogout.token()))
+				.andExpect(status().isNoContent()).andReturn();
+		assertThat(loggedOut.getResponse().getCookie("XSRF-TOKEN").getMaxAge()).isZero();
+	}
 
 	@Test
 	void rejectsHostileOriginsAndExposedConfigurationPaths() throws Exception {
@@ -107,7 +155,7 @@ class AuthCookieIntegrationTests {
 				.andExpect(jsonPath("$.user.lastNames").value("Demo"))
 				.andReturn();
 
-		String setCookie = registerResult.getResponse().getHeader(HttpHeaders.SET_COOKIE);
+		String setCookie = String.join("; ", registerResult.getResponse().getHeaders(HttpHeaders.SET_COOKIE));
 		String responseBody = registerResult.getResponse().getContentAsString();
 		Cookie accessCookie = registerResult.getResponse().getCookie(ACCESS_COOKIE_NAME);
 
@@ -172,7 +220,7 @@ class AuthCookieIntegrationTests {
 				.andExpect(status().isNoContent())
 				.andReturn();
 
-		assertThat(logoutResult.getResponse().getHeader(HttpHeaders.SET_COOKIE))
+		assertThat(String.join("; ", logoutResult.getResponse().getHeaders(HttpHeaders.SET_COOKIE)))
 				.contains(ACCESS_COOKIE_NAME + "=")
 				.contains("Max-Age=0")
 				.contains("HttpOnly");

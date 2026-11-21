@@ -10,6 +10,7 @@ import com.flower_details.features.auth.presentation.dto.response.AuthResponse;
 import com.flower_details.features.auth.presentation.dto.response.CsrfTokenResponse;
 import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import com.flower_details.features.auth.application.service.AccessTokenService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.security.web.csrf.CsrfTokenRepository;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -31,6 +33,7 @@ class AuthController {
 	private final LoginUseCase loginUseCase;
 	private final AuthCookieManager authCookieManager;
 	private final AccessTokenService accessTokenService;
+	private final CsrfTokenRepository csrfTokenRepository;
 
 	@GetMapping("/csrf")
 	CsrfTokenResponse csrf(CsrfToken csrfToken) {
@@ -38,8 +41,10 @@ class AuthController {
 	}
 
 	@PostMapping("/register")
-	ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterCustomerRequest request) {
+	ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterCustomerRequest request,
+			HttpServletRequest servletRequest, HttpServletResponse servletResponse) {
 		AuthResult result = registerCustomerUseCase.execute(request.toCommand());
+		csrfTokenRepository.saveToken(null, servletRequest, servletResponse);
 		return ResponseEntity.status(HttpStatus.CREATED)
 				.header(HttpHeaders.SET_COOKIE, authCookieManager.createAccessTokenCookie(
 						result.accessToken(),
@@ -49,8 +54,10 @@ class AuthController {
 	}
 
 	@PostMapping("/login")
-	ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
+	ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request,
+			HttpServletRequest servletRequest, HttpServletResponse servletResponse) {
 		AuthResult result = loginUseCase.execute(request.toCommand());
+		csrfTokenRepository.saveToken(null, servletRequest, servletResponse);
 		return ResponseEntity.ok()
 				.header(HttpHeaders.SET_COOKIE, authCookieManager.createAccessTokenCookie(
 						result.accessToken(),
@@ -60,13 +67,14 @@ class AuthController {
 	}
 
 	@PostMapping("/logout")
-	ResponseEntity<Void> logout(HttpServletRequest request) {
+	ResponseEntity<Void> logout(HttpServletRequest request, HttpServletResponse response) {
 		String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
 		if (authorization != null && authorization.startsWith("Bearer ")) {
 			accessTokenService.revoke(authorization.substring(7));
 		} else {
 			authCookieManager.resolveAccessToken(request).ifPresent(accessTokenService::revoke);
 		}
+		csrfTokenRepository.saveToken(null, request, response);
 		return ResponseEntity.noContent()
 				.header(HttpHeaders.SET_COOKIE, authCookieManager.clearAccessTokenCookie().toString())
 				.build();

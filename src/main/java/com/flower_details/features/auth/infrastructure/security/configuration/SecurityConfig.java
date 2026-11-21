@@ -23,6 +23,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 
 @Configuration
@@ -50,6 +51,9 @@ class SecurityConfig {
 				.csrf(csrf -> csrf
 						.csrfTokenRepository(csrfTokenRepository())
 						.csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+						// JWT authentication happens on every request, not only at login.
+						// AuthController explicitly clears CSRF at actual authentication boundaries.
+						.sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy())
 						.requireCsrfProtectionMatcher(request -> requiresCsrfProtection(request))
 				)
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -94,7 +98,8 @@ class SecurityConfig {
 				.build();
 	}
 
-	private CookieCsrfTokenRepository csrfTokenRepository() {
+	@Bean
+	CookieCsrfTokenRepository csrfTokenRepository() {
 		CookieCsrfTokenRepository repository = CookieCsrfTokenRepository.withHttpOnlyFalse();
 		repository.setCookieCustomizer(cookie -> cookie
 				.secure(authCookieManager.secure()).sameSite(authCookieManager.sameSite()).path("/"));
