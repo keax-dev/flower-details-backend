@@ -36,7 +36,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 			FilterChain filterChain
 	) throws ServletException, IOException {
 		if (SecurityContextHolder.getContext().getAuthentication() == null) {
-			resolveToken(request).ifPresent(token -> authenticate(token, request));
+			try {
+				resolveToken(request).ifPresent(token -> authenticate(token, request));
+			} catch (org.springframework.dao.DataAccessException exception) {
+				response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+				response.setContentType("application/json");
+				response.getWriter().write("{\"message\":\"Servicio de autenticacion temporalmente no disponible\"}");
+				return;
+			}
 		}
 
 		filterChain.doFilter(request, response);

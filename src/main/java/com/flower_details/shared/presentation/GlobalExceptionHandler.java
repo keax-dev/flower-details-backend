@@ -33,6 +33,24 @@ import java.util.Map;
 @RestControllerAdvice
 class GlobalExceptionHandler {
 
+	@ExceptionHandler(org.springframework.dao.DataAccessResourceFailureException.class)
+	ResponseEntity<ApiErrorResponse> handleUnavailableStorage(Exception exception, HttpServletRequest request) {
+		return build(HttpStatus.SERVICE_UNAVAILABLE, "Servicio no disponible", "Intenta nuevamente mas tarde", request);
+	}
+
+	@ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+	ResponseEntity<ApiErrorResponse> handleOversizedUpload(Exception exception, HttpServletRequest request) {
+		return build(HttpStatus.PAYLOAD_TOO_LARGE, "Archivo demasiado grande", "La carga supera el limite permitido", request);
+	}
+
+	@ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
+			org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+			org.springframework.web.method.annotation.HandlerMethodValidationException.class,
+			org.springframework.web.bind.MissingServletRequestParameterException.class})
+	ResponseEntity<ApiErrorResponse> handleMalformedRequest(Exception exception, HttpServletRequest request) {
+		return build(HttpStatus.BAD_REQUEST, "Solicitud invalida", "Revisa los datos enviados", request);
+	}
+
 	@ExceptionHandler(MethodArgumentNotValidException.class)
 	ResponseEntity<ApiErrorResponse> handleValidation(
 			MethodArgumentNotValidException exception,

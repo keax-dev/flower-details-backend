@@ -22,6 +22,26 @@ class RedisAuthenticationAttemptRateLimiterIntegrationTests {
 	@Autowired
 	private AuthenticationAttemptRateLimiter rateLimiter;
 
+	@Autowired
+	private com.flower_details.features.auth.application.service.AccessTokenService accessTokens;
+
+	@Autowired
+	private org.springframework.data.redis.core.StringRedisTemplate redis;
+
+	@Test
+	void logoutRevocationIsStoredInRealRedisAsHashWithExpiry() throws Exception {
+		var user = com.flower_details.features.users.domain.model.User.restore(42L, "audit@example.test", "unused-hash",
+				com.flower_details.features.users.domain.model.UserRole.CUSTOMER, true, java.time.Instant.now(), java.time.Instant.now());
+		String token = accessTokens.generate(user);
+		accessTokens.revoke(token);
+		String fingerprint = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+				.digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+		String key = "flower-details:test:auth-rate-limit:revoked:" + fingerprint;
+		assertThat(redis.opsForValue().get(key)).isEqualTo("1");
+		assertThat(redis.getExpire(key)).isPositive().isLessThanOrEqualTo(3600);
+		redis.delete(key);
+	}
+
 	@DynamicPropertySource
 	static void configureRedis(DynamicPropertyRegistry registry) {
 		registry.add("security.authentication-rate-limit.backend", () -> "redis");

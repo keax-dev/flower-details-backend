@@ -29,6 +29,7 @@ public class JwtTokenService implements AccessTokenService {
 
 	private final JwtProperties properties;
 	private final ObjectMapper objectMapper;
+	private final RevokedAccessTokenStore revokedTokens;
 
 	public String generate(User user) {
 		Instant now = Instant.now();
@@ -45,6 +46,7 @@ public class JwtTokenService implements AccessTokenService {
 		payload.put("iss", properties.issuer());
 		payload.put("aud", properties.audience());
 		payload.put("iat", now.getEpochSecond());
+		payload.put("jti", java.util.UUID.randomUUID().toString());
 		payload.put("exp", expiresAt.getEpochSecond());
 
 		String signingInput = encodeJson(header) + "." + encodeJson(payload);
@@ -53,10 +55,14 @@ public class JwtTokenService implements AccessTokenService {
 
 	Optional<JwtTokenClaims> validate(String token) {
 		try {
-			String[] parts = token.split("\\.");
+			if (token == null || token.length() > 4096) return Optional.empty();
+			String[] parts = token.split("\\.", -1);
 			if (parts.length != 3 || !hasValidSignature(parts)) {
 				return Optional.empty();
 			}
+			Map<String, Object> header = objectMapper.readValue(Base64.getUrlDecoder().decode(parts[0]), CLAIMS_TYPE);
+			if (!"HS256".equals(header.get("alg")) || !"JWT".equals(header.get("typ"))
+					|| header.containsKey("crit")) return Optional.empty();
 
 			Map<String, Object> claims = objectMapper.readValue(
 					Base64.getUrlDecoder().decode(parts[1]),
@@ -64,17 +70,24 @@ public class JwtTokenService implements AccessTokenService {
 			);
 
 			long expiration = getLong(claims, "exp");
-			if (expiration <= Instant.now().getEpochSecond()
+			long issuedAt = getLong(claims, "iat");
+			long now = Instant.now().getEpochSecond();
+			if (expiration <= now || issuedAt > now || expiration <= issuedAt
+					|| (claims.containsKey("nbf") && getLong(claims, "nbf") > now)
 					|| !properties.issuer().equals(getString(claims, "iss"))
 					|| !properties.audience().equals(getString(claims, "aud"))) {
 				return Optional.empty();
 			}
 
+			if (revokedTokens.contains(token)) return Optional.empty();
 			return Optional.of(new JwtTokenClaims(
 					getLong(claims, "userId"),
 					getString(claims, "sub"),
 					UserRole.valueOf(getString(claims, "role"))
 			));
+		}
+		catch (org.springframework.dao.DataAccessException ex) {
+			throw ex;
 		}
 		catch (RuntimeException ex) {
 			return Optional.empty();
@@ -83,6 +96,15 @@ public class JwtTokenService implements AccessTokenService {
 
 	public long expirationSeconds() {
 		return properties.expiration().toSeconds();
+	}
+
+	@Override
+	public void revoke(String token) {
+		if (validate(token).isPresent()) {
+			Map<String, Object> claims = objectMapper.readValue(Base64.getUrlDecoder().decode(token.split("\\.")[1]), CLAIMS_TYPE);
+			long remaining = getLong(claims, "exp") - Instant.now().getEpochSecond();
+			if (remaining > 0) revokedTokens.revoke(token, java.time.Duration.ofSeconds(remaining));
+		}
 	}
 
 	private boolean hasValidSignature(String[] parts) {
@@ -132,7 +154,8 @@ public class JwtTokenService implements AccessTokenService {
 
 	private static long getLong(Map<String, Object> claims, String key) {
 		Object value = claims.get(key);
-		if (value instanceof Number number) {
+		if (value instanceof Long || value instanceof Integer) {
+			Number number = (Number) value;
 			return number.longValue();
 		}
 		throw new IllegalArgumentException("Claim JWT invalido: " + key);

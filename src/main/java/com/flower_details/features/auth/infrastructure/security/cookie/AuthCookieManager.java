@@ -16,6 +16,14 @@ public class AuthCookieManager {
 
 	private final AuthCookieProperties properties;
 
+	public boolean secure() {
+		return properties.secure();
+	}
+
+	public String sameSite() {
+		return properties.sameSite();
+	}
+
 	public ResponseCookie createAccessTokenCookie(String token, long expiresInSeconds) {
 		ResponseCookie.ResponseCookieBuilder builder = baseCookie(token)
 				.maxAge(Duration.ofSeconds(expiresInSeconds));

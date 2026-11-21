@@ -48,7 +48,7 @@ class SecurityConfig {
 		return http
 				.cors(cors -> {})
 				.csrf(csrf -> csrf
-						.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+						.csrfTokenRepository(csrfTokenRepository())
 						.csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
 						.requireCsrfProtectionMatcher(request -> requiresCsrfProtection(request))
 				)
@@ -70,6 +70,7 @@ class SecurityConfig {
 				)
 				.authorizeHttpRequests(authorize -> authorize
 						.requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
+						.requestMatchers("/actuator/**").hasRole("ADMIN")
 						.requestMatchers(HttpMethod.GET, "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**").permitAll()
 						.requestMatchers(
 								HttpMethod.GET,
@@ -91,6 +92,13 @@ class SecurityConfig {
 				.addFilterBefore(authenticationRateLimitFilter, UsernamePasswordAuthenticationFilter.class)
 				.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
 				.build();
+	}
+
+	private CookieCsrfTokenRepository csrfTokenRepository() {
+		CookieCsrfTokenRepository repository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+		repository.setCookieCustomizer(cookie -> cookie
+				.secure(authCookieManager.secure()).sameSite(authCookieManager.sameSite()).path("/"));
+		return repository;
 	}
 
 	@Bean

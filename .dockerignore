@@ -4,6 +4,12 @@
 target
 uploads
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
 *.iml
 README.md
 HELP.md

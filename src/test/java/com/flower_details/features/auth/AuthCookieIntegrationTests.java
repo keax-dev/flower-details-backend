@@ -34,6 +34,41 @@ class AuthCookieIntegrationTests {
 	private JdbcTemplate jdbcTemplate;
 
 	@Test
+	void rejectsHostileOriginsAndExposedConfigurationPaths() throws Exception {
+		mockMvc.perform(options("/api/auth/login").header(HttpHeaders.ORIGIN, "https://attacker.example")
+				.header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST"))
+				.andExpect(status().isForbidden());
+		for (String path : java.util.List.of("/.env", "/.git/config", "/application.properties", "/actuator/env", "/actuator/configprops")) {
+			mockMvc.perform(get(path)).andExpect(status().isUnauthorized());
+		}
+	}
+
+	@Test
+	void logoutRevokesCopiedCookieAndBearerToken() throws Exception {
+		String email = "logout-replay-" + UUID.randomUUID() + "@flowerdetails.test";
+		var result = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+				.content("""
+				{"names":"Cliente","lastNames":"Demo","email":"%s","password":"Password123","termsAccepted":true,"termsVersion":"2026-10-22"}
+				""".formatted(email))).andExpect(status().isCreated()).andReturn();
+		Cookie access = result.getResponse().getCookie(ACCESS_COOKIE_NAME);
+		mockMvc.perform(get("/actuator/metrics").cookie(access)).andExpect(status().isForbidden());
+		var csrf = com.flower_details.support.CsrfTestToken.obtain(mockMvc);
+		mockMvc.perform(post("/api/auth/logout").cookie(access, csrf.cookie()).header(csrf.headerName(), csrf.token()))
+				.andExpect(status().isNoContent());
+		mockMvc.perform(get("/api/me").cookie(access)).andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/api/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + access.getValue()))
+				.andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void httpsResponsesHaveBrowserSecurityHeaders() throws Exception {
+		mockMvc.perform(get("/api/categories").secure(true))
+				.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("X-Content-Type-Options", "nosniff"))
+				.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("X-Frame-Options", "DENY"))
+				.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().exists("Strict-Transport-Security"));
+	}
+
+	@Test
 	void csrfEndpointReturnsTheSameTokenStoredInCookieForSpaClients() throws Exception {
 		MvcResult result = mockMvc.perform(get("/api/auth/csrf"))
 				.andExpect(status().isOk())

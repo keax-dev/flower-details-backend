@@ -13,6 +13,10 @@ import java.io.InputStream;
 import java.io.BufferedInputStream;
 import java.awt.image.BufferedImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
+import java.util.Iterator;
+import java.nio.file.LinkOption;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -56,12 +60,15 @@ public class LocalProductImageStorageService implements ProductImageStorage {
 	}
 
 	public StoredFileContent load(String storedFileName) {
-		Path target = properties.normalizedRootPath().resolve(storedFileName).normalize();
-		if (!target.startsWith(properties.normalizedRootPath()) || !Files.exists(target)) {
+		Path target = resolveStoredFile(storedFileName);
+		if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
 			throw new FileStorageException("No se encontro la imagen solicitada");
 		}
 
 		try {
+			if (Files.size(target) > properties.maxSizeBytes()) {
+				throw new FileStorageException("La imagen supera el tamano maximo permitido");
+			}
 			String contentType = Files.probeContentType(target);
 			if (contentType == null || contentType.isBlank()) {
 				contentType = "application/octet-stream";
@@ -74,10 +81,7 @@ public class LocalProductImageStorageService implements ProductImageStorage {
 	}
 
 	public void delete(String storedFileName) {
-		Path target = properties.normalizedRootPath().resolve(storedFileName).normalize();
-		if (!target.startsWith(properties.normalizedRootPath())) {
-			throw new FileStorageException("Ruta de imagen invalida");
-		}
+		Path target = resolveStoredFile(storedFileName);
 		try {
 			Files.deleteIfExists(target);
 		}
@@ -146,19 +150,39 @@ public class LocalProductImageStorageService implements ProductImageStorage {
 	}
 
 	private void validateDecodedImage(UploadFile file) {
-		try (InputStream inputStream = file.inputStream()) {
-			BufferedImage image = ImageIO.read(inputStream);
-			if (image == null || image.getWidth() < 1 || image.getHeight() < 1) {
+		try (InputStream inputStream = file.inputStream();
+				ImageInputStream imageInput = ImageIO.createImageInputStream(inputStream)) {
+			Iterator<ImageReader> readers = ImageIO.getImageReaders(imageInput);
+			if (!readers.hasNext()) {
 				throw new FileStorageException("El archivo no contiene una imagen valida");
 			}
-			long pixels = Math.multiplyExact((long) image.getWidth(), image.getHeight());
-			if (pixels > properties.maxPixels()) {
-				throw new FileStorageException("La imagen supera el limite de pixeles permitido");
+			ImageReader reader = readers.next();
+			try {
+				reader.setInput(imageInput, true, true);
+				int width = reader.getWidth(0);
+				int height = reader.getHeight(0);
+				long pixels = Math.multiplyExact((long) width, height);
+				if (width < 1 || height < 1 || pixels > properties.maxPixels()) {
+					throw new FileStorageException("La imagen supera el limite de pixeles permitido");
+				}
+				BufferedImage image = reader.read(0);
+				if (image == null) {
+					throw new FileStorageException("El archivo no contiene una imagen valida");
+				}
+			} finally {
+				reader.dispose();
 			}
 		}
 		catch (IOException | ArithmeticException exception) {
 			throw new FileStorageException("No se pudo decodificar la imagen del producto", exception);
 		}
+	}
+
+	private Path resolveStoredFile(String storedFileName) {
+		if (storedFileName == null || !storedFileName.matches("[0-9a-fA-F-]{36}\\.(jpg|png|webp)")) {
+			throw new FileStorageException("Ruta de imagen invalida");
+		}
+		return properties.normalizedRootPath().resolve(storedFileName);
 	}
 
 	private static String extensionFor(String contentType) {

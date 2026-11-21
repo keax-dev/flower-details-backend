@@ -23,7 +23,7 @@ public class AuthenticationRateLimitFilter extends OncePerRequestFilter {
 	@Override
 	protected boolean shouldNotFilter(HttpServletRequest request) {
 		return !HttpMethod.POST.matches(request.getMethod())
-				|| !("/api/auth/login".equals(request.getRequestURI()) || "/api/auth/register".equals(request.getRequestURI()));
+				|| !("/api/auth/login".equals(endpoint(request)) || "/api/auth/register".equals(endpoint(request)));
 	}
 
 	@Override
@@ -50,24 +50,16 @@ public class AuthenticationRateLimitFilter extends OncePerRequestFilter {
 		}
 
 		filterChain.doFilter(request, response);
-		if (isSuccessfulLogin(request, response)) {
-			try {
-				rateLimiter.reset(clientKey);
-			}
-			catch (AuthenticationRateLimitUnavailableException ignored) {
-				// The successful response must not be converted into an authentication failure.
-			}
-		}
 	}
 
 	private String clientKey(HttpServletRequest request) {
-		return request.getRequestURI() + ":" + clientIpResolver.resolve(request);
+		return endpoint(request) + ":" + clientIpResolver.resolve(request);
 	}
 
-	private static boolean isSuccessfulLogin(HttpServletRequest request, HttpServletResponse response) {
-		return "/api/auth/login".equals(request.getRequestURI())
-				&& response.getStatus() >= 200
-				&& response.getStatus() < 300;
+	private static String endpoint(HttpServletRequest request) {
+		// Servlet containers decode and remove the context path before routing.
+		String path = request.getServletPath();
+		return path == null || path.isEmpty() ? request.getRequestURI() : path;
 	}
 
 }

@@ -14,7 +14,21 @@ import static org.mockito.Mockito.when;
 class AuthenticationRateLimitFilterTest {
 
 	@Test
-	void onlySuccessfulLoginsResetTheirOwnRateLimitBucket() throws Exception {
+	void encodedUrlsAndContextPathCannotBypassRateLimit() throws Exception {
+		AuthenticationAttemptRateLimiter limiter = mock(AuthenticationAttemptRateLimiter.class);
+		when(limiter.tryConsume(anyString())).thenReturn(RateLimitDecision.rejected(60));
+		var filter = new AuthenticationRateLimitFilter(limiter, new ClientIpResolver(new TrustedProxyProperties("")));
+		var request = request("/shop/api/auth/lo%67in", "203.0.113.9");
+		request.setContextPath("/shop");
+		request.setServletPath("/api/auth/login");
+		var response = new MockHttpServletResponse();
+		filter.doFilter(request, response, (req, res) -> { throw new AssertionError("Rate limit bypassed"); });
+		org.assertj.core.api.Assertions.assertThat(response.getStatus()).isEqualTo(429);
+		verify(limiter).tryConsume("/api/auth/login:203.0.113.9");
+	}
+
+	@Test
+	void successfulLoginsCannotResetTheIpBudgetForMorePasswordGuesses() throws Exception {
 		AuthenticationAttemptRateLimiter rateLimiter = mock(AuthenticationAttemptRateLimiter.class);
 		when(rateLimiter.tryConsume(anyString())).thenReturn(RateLimitDecision.permit());
 		AuthenticationRateLimitFilter filter = new AuthenticationRateLimitFilter(
@@ -40,7 +54,7 @@ class AuthenticationRateLimitFilterTest {
 		);
 
 		verify(rateLimiter).tryConsume("/api/auth/login:203.0.113.9");
-		verify(rateLimiter).reset("/api/auth/login:203.0.113.9");
+		verify(rateLimiter, never()).reset(anyString());
 	}
 
 	@Test

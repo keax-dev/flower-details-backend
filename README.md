@@ -24,6 +24,8 @@ Backend para el catalogo, carrito y gestion de pedidos de Flower Details.
 
 Requisitos: JDK 21, Maven 3.9+ y PostgreSQL local en `localhost:5432` con base `flower_details` y credenciales `postgres/postgres`.
 
+Usa un JDK 21 con los parches de seguridad vigentes. La imagen de ejecucion fija Temurin 21.0.13.1+2 por digest, que corrige CVE-2026-114938; un JDK local anterior debe actualizarse. La mitigacion temporal publicada por Adoptium es iniciar Java con `-XX:-UseBASE64Intrinsics`.
+
 ```powershell
 $env:SPRING_PROFILES_ACTIVE='dev'
 mvn spring-boot:run
@@ -49,7 +51,7 @@ Docker Compose levanta la API con perfil `prod`, PostgreSQL 16 y Redis 7 con aut
 docker compose up --build
 ```
 
-La API se expone en `http://localhost:8080` por defecto. Los datos de PostgreSQL y Redis usan volumenes nombrados; las imagenes de producto se conservan en `uploads/products`.
+La API se publica solo en `127.0.0.1:8080` por defecto y debe quedar detras de un proxy HTTPS para usar las cookies de produccion. PostgreSQL y Redis solo son accesibles dentro de la red de Compose. Sus datos usan volumenes nombrados; las imagenes de producto se conservan en `uploads/products`.
 
 Para detener los servicios:
 
@@ -79,6 +81,12 @@ Estas variables no tienen valores por defecto en los perfiles seguros:
 Opcionales: `SERVER_PORT`, `JWT_ISSUER`, `JWT_AUDIENCE`, `AUTH_COOKIE_SAME_SITE`, `REDIS_SSL_ENABLED`, limites Hikari y limites de carga de imagenes.
 
 El arranque fuera de `dev` y `test` falla si Redis no responde, si CORS no usa HTTPS, si se activa el bootstrap de administrador o si la cookie no es `Secure`.
+
+No combines `prod` o `testing` con `dev` o `test`. Los entornos seguros rechazan debug, trace, logs DEBUG/TRACE y secretos JWT de ejemplo. Genera `JWT_SECRET` con un generador criptografico; la comprobacion de longitud no garantiza entropia.
+
+El administrador local ya no se crea automaticamente. Para crearlo en `dev`, configura `BOOTSTRAP_ADMIN_ENABLED=true` y `BOOTSTRAP_ADMIN_PASSWORD` con una contrasena fuerte propia; desactiva el bootstrap despues.
+
+Cerrar sesion revoca el JWT hasta su caducidad. En `prod` y `testing` las revocaciones se comparten mediante Redis y guardan solo SHA-256 del token. Conserva Redis y sus datos durante el despliegue; borrar sus datos elimina las revocaciones. Los fallos de Redis bloquean la autenticacion. Cada solicitud autenticada consulta Redis ademas de la base de datos. Los endpoints Actuator distintos de health requieren ADMIN.
 
 Las contrasenas nuevas de clientes y operadores requieren al menos 10 caracteres, una mayuscula, una minuscula y un numero. BCrypt se configura con costo 12.
 

@@ -1,0 +1,258 @@
+INFORME DE SEGURIDAD — FLOWER DETAILS BACKEND
+Fecha: 20 de noviembre de 2026, America/Guayaquil
+
+ALCANCE Y METODO
+Revision del codigo Java/Spring Boot, configuraciones, Docker Compose, migraciones,
+dependencias Maven resueltas y los 51 commits disponibles en Git. Pruebas locales
+MockMvc y unitarias; PostgreSQL y Redis reales mediante Testcontainers. No se
+realizaron ataques contra servidores publicos ni se modificaron cuentas externas.
+Se conservaron los cambios de dependencias que ya existian en pom.xml.
+
+RESULTADO
+Se corrigieron problemas de agotamiento de memoria en imagenes, revocacion de
+sesiones, configuracion de entornos, exposicion de servicios, acceso a metricas
+y proteccion de secretos locales. No se encontro una via de acceso entre los
+clientes probados a los pedidos o carritos de otros usuarios. No se identificaron
+secretos reales filtrados en el historial disponible. Eso no permite certificar
+que una credencial nunca se haya filtrado fuera de este repositorio.
+
+HALLAZGOS Y CAMBIOS
+
+1. ALTA — Imagenes: el limite de pixeles se comprobaba DESPUES de ImageIO.read.
+   Una imagen comprimida podia provocar una gran asignacion de memoria antes
+   del rechazo. Ahora se consultan ancho y alto con ImageReader antes de leer
+   el raster; se conserva la decodificacion completa para rechazar archivos
+   corruptos. Prueba: PNG con cabecera de 100000 x 100000, rechazado por pixeles
+   antes de decodificar. Tambien se probaron archivos falsos y una imagen valida.
+
+2. MEDIA — Logout borraba la cookie pero no invalidaba una copia del JWT.
+   Ahora guarda su huella SHA-256 en Redis hasta su caducidad; cada autenticacion
+   comprueba la revocacion. Solo dev/test usan memoria local. Tokens nuevos
+   incluyen jti aleatorio. Pruebas: repetir cookie y bearer despues de logout;
+   persistencia de huella y TTL en Redis; almacenamiento compartido entre nodos.
+   Los fallos del almacenamiento bloquean la autenticacion con error generico.
+   Redis requiere persistencia: vaciarlo o restaurar una copia antigua puede
+   perder revocaciones. No hay revocacion global de todas las sesiones del usuario.
+
+3. MEDIA — El filtro de intentos comparaba getRequestURI, mientras el contenedor
+   enruta una ruta decodificada sin context path. Se usa getServletPath para
+   proteger tambien rutas codificadas y despliegues bajo un prefijo. Prueba:
+   URI /shop/api/auth/lo%67in con servletPath /api/auth/login devuelve 429.
+   Ademas, un login correcto ya no reinicia el contador por IP: antes un atacante
+   con una cuenta propia podia alternarlo con intentos fallidos contra otra
+   cuenta y reabrir su presupuesto. Ahora todos consumen la ventana temporal.
+
+4. ALTA si se desplegaba accesible — Compose publicaba PostgreSQL y Redis en
+   todas las interfaces. Se eliminaron ambos puertos publicados; la API se
+   publica solo en loopback para su uso detras de un proxy HTTPS. El usuario de
+   ejecucion de la API ya era distinto de root. No se cambio ningun servidor.
+
+5. MEDIA — Cualquier cliente autenticado podia consultar metricas de Actuator.
+   Solo ADMIN puede consultar /actuator/**, salvo health publico sin detalles.
+   Se anadio comprobacion HTTP de rechazo a clientes.
+
+6. ALTA si se reutilizaba en un entorno accesible — dev creaba automaticamente
+   un administrador con contrasena conocida. Se desactivo el bootstrap por
+   defecto, se retiro la contrasena predeterminada tambien del record y se
+   exige una contrasena explicita fuerte al habilitarlo. Las contrasenas viejas
+   siguen en Git: deben considerarse publicas, aunque el detector no las marque.
+
+7. MEDIA — La validacion de entornos seguros podia omitirse mezclando prod con
+   dev/test. Ahora se ejecuta tambien en esa combinacion y la rechaza. Rechaza
+   debug, trace, niveles DEBUG/TRACE/ALL de los loggers comprobados y secretos
+   JWT de ejemplo. Se conserva la exigencia de Redis, CORS HTTPS, cookie Secure
+   y bootstrap apagado. La heuristica del secreto NO acredita su aleatoriedad.
+
+8. BAJA — Las respuestas de error base permitian mensaje, errores de binding
+   y stacktrace mediante parametro. Se desactivaron por defecto. Se responden
+   413 a cargas excesivas y 400 a JSON/parametros malformados, con mensajes
+   genericos. No se devuelven excepciones internas al cliente.
+
+9. DEFENSA ADICIONAL — JWT comprueba HS256, typ JWT, ausencia de crit no soportado,
+   estructura exacta, fechas iat/exp/nbf y limites de longitud. Ya verificaba
+   HMAC en tiempo constante, issuer, audience y caducidad. Los roles y estado
+   activo se obtienen de la base de datos, evitando confiar solo en el rol JWT.
+   Pruebas incluyen algoritmo incorrecto aun con firma valida, token vencido,
+   fecha futura, segmento extra y token excesivo.
+
+10. DEFENSA ADICIONAL — La cookie CSRF hereda Secure y SameSite de la cookie
+    de acceso. La cookie de acceso ya era HttpOnly y llevaba Max-Age. La cookie
+    CSRF permanece legible para la SPA por diseno. Se prueban los atributos de
+    produccion y el borrado de cookie. Se conserva la compatibilidad con bearer.
+
+11. DEFENSA ADICIONAL — Lectura/borrado de imagenes solo acepta nombres de
+    almacenamiento generados, rechaza traversal y nombres arbitrarios. Lectura
+    exige archivo regular sin seguir un enlace simbolico final y limita tamano.
+    El endpoint ya verificaba previamente que la imagen existiera en la BD.
+
+12. PREVENCION — .gitignore y .dockerignore excluyen .env y variantes, uploads
+    y formatos habituales de claves privadas; .env.example sigue permitido.
+    Ignorar un archivo no elimina versiones previamente publicadas en Git.
+
+13. ALTA, ENTORNO — El JDK instalado en el equipo es Oracle 21.0.11, anterior
+    a los parches de noviembre. CVE-2026-114938 afecta a una ruta de Base64
+    en CPUs x64 con AVX-512 VBMI; no se intento explotar corrupcion de memoria.
+    Se fijo la imagen runtime Docker a Temurin 21.0.13.1+2 mediante digest,
+    confirmado en Docker Hub y ejecutado localmente: java -version informa
+    Temurin 21.0.13.1+2. El JDK global del equipo no fue reemplazado.
+    Hay que actualizar tambien los JDK/JRE que ejecuten el servicio fuera de
+    esa imagen. La mitigacion oficial temporal es -XX:-UseBASE64Intrinsics.
+
+LISTA SOLICITADA: ESTADO Y EVIDENCIA
+
+Autenticacion: BCrypt costo 12, limite de 72 bytes, contrasenas nuevas fuertes;
+JWT firmado, expiracion y comprobacion de usuario activo. Revocacion anadida.
+El rate limit es por IP; no equivale a defensa completa frente a botnets.
+
+Claves fuera del codigo: prod/testing requieren variables de entorno. Siguen
+existiendo valores publicos exclusivos de dev/test. No reutilizarlos en prod.
+
+Base de datos: JPA/Criteria y consultas parametrizadas; no se encontro SQL
+construido concatenando entradas externas en los puntos revisados. Flyway y
+ddl-auto=validate en prod. Compose ya no publica BD/Redis. Los privilegios reales
+de la cuenta PostgreSQL y TLS de una BD remota no se pueden acreditar por codigo.
+
+Validacion: DTOs con Bean Validation; roles no asignables en registro publico;
+cantidades, longitudes y paginacion limitadas. HTML enriquecido usa OWASP HTML
+Sanitizer con lista permitida y protocolos https/mailto; pruebas XSS existentes.
+
+Roles/IDOR: controllers con PreAuthorize, carrito ligado al principal, pedidos
+de otros clientes devuelven 404. Pruebas cubren lectura, auditoria y gestion.
+
+Cookies/CSRF/CORS: cookies HttpOnly y Secure en entornos seguros; operaciones
+con cookie exigen CSRF; origen hostil rechazado. No hay token en cuerpo de login.
+Cabeceras nosniff, DENY y HSTS en solicitudes HTTPS comprobadas por MockMvc.
+HTTPS extremo a extremo depende del proxy real y no se valido en un dominio.
+
+Enlaces que caducan: no hay flujo implementado de recuperacion de contrasena,
+verificacion de email o enlaces privados firmados. Las imagenes del catalogo
+son publicas por diseno y tienen cache de 30 dias. JWT tiene caducidad; no se
+presenta un enlace publico permanente como si fuera un enlace privado temporal.
+
+Cargas: JPEG/PNG/WebP, firma binaria y decodificacion comprobadas; 5 MiB por
+archivo, 25 MiB multipart por solicitud, 25 millones de pixeles por defecto.
+Subida reservada a los roles de gestion. Los valores se pueden configurar.
+
+Sin depuracion en prod: perfiles seguros y valores base reforzados. Sigue
+permitido depurar dev/test. No se inspecciono el entorno de un servidor real.
+
+Dependencias: 199 coordenadas Maven del arbol resuelto consultadas a OSV;
+199 respuestas recibidas, cero paquetes con avisos en esa consulta. Comprende
+compilacion, runtime y tests. Spring Security resuelto es 7.1.3, version que
+corrige CVE-2026-59273 segun Spring. No habia uso de ELRequestMatcher encontrado.
+La consulta inicial no detecto los avisos de Mend detallados en la ampliacion
+al final de este informe. Cero resultados OSV no significa cero vulnerabilidades.
+Esto no significa que todas las dependencias sean las mas nuevas ni cubre
+vulnerabilidades aun no publicadas o paquetes del sistema operativo del contenedor.
+
+Paquetes sin usar: se ejecuto dependency:analyze-only. Sus avisos incluyen
+starters Spring, drivers, ImageIO WebP, Flyway y bibliotecas de tests que se
+cargan por auto-configuracion, SPI, anotaciones o transitivamente. No se confirmo
+un paquete eliminable con seguridad; no se borraron dependencias necesarias.
+
+Archivos expuestos: pruebas locales de /.env, /.git/config,
+/application.properties, /actuator/env y /actuator/configprops sin autenticacion
+no entregan contenido. Swagger ya estaba deshabilitado en prod por configuracion.
+La configuracion del proxy/CDN/servidor estatico externo queda fuera del repositorio.
+
+Secretos Git: Gitleaks 8.30.1, 51 commits, sin hallazgos; src sin hallazgos.
+El escaneo de toda la carpeta marco 5 coincidencias en target: contrasenas
+generadas para tests y ejemplos del README del propio scanner. No son prueba
+de claves productivas comprometidas. Los reportes se generaron con --redact.
+No se versionaban .env ni claves privadas ni uploads; solo .env.example.
+
+Claves comprometidas: no se probaron credenciales contra proveedores ni bases
+de datos de filtraciones. Si se uso una contrasena de ejemplo, un secreto dev o
+una clave antes compartida fuera de Git, hay que rotarla en su proveedor y
+desplegar el nuevo valor; borrar el texto no revoca la credencial.
+
+VALIDACION Y REPRODUCCION
+Resultado definitivo: BUILD SUCCESS — 75 pruebas, 0 fallos, 0 errores,
+0 omitidas. Ejecucion final terminada el 20/11/2026 a las 22:50:49 -05:00.
+Se forzo la recompilacion y se inspecciono el bytecode del filtro para comprobar
+que se estaba probando el codigo final. PostgreSQL y Redis se probaron mediante
+contenedores reales; incluye propiedad de recursos, CSRF, XSS, cargas, JWT,
+revocacion, atributos de cookies, CORS y control de roles.
+La ejecucion definitiva usa JAVA_TOOL_OPTIONS=-XX:-UseBASE64Intrinsics en su
+proceso, como mitigacion temporal para el JDK local anterior a los parches.
+No se cambio la variable de entorno global del equipo. Se cancelo una descarga
+portatil lenta; la validacion de la version corregida se hizo con Docker.
+Los tests de configuracion estan aislados de las variables del equipo para
+que sus resultados sean reproducibles. Compose se valido con .env.example:
+API en loopback, PostgreSQL y Redis sin puertos publicados. git diff --check paso.
+
+Comandos:
+  mvn -B test
+  powershell -NoProfile -File scripts/audit-dependencies.ps1
+  mvn -B dependency:analyze-only
+  target/security-tools/gitleaks.exe git . --redact --report-format json --report-path target/security-gitleaks-history.json
+  target/security-tools/gitleaks.exe dir src --redact
+
+Evidencias locales (target esta ignorado por Git):
+  target/security-final-validation.log y target/surefire-reports/
+  target/security-dependencies.txt y target/security-osv.json
+  target/security-osv-scan.log y target/security-unused-dependencies.log
+  target/security-gitleaks-history.json y target/security-gitleaks-source.json
+  target/security-gitleaks-working-tree.json (valores redactados)
+  target/security-runtime-image.log (imagen corregida ejecutada con java -version)
+  target/security-forced-compile.log (recompilacion anterior a la suite definitiva)
+
+LIMITES Y ACCIONES DE DESPLIEGUE
+El alcance no incluye despliegue a produccion.
+No se construyo ni escaneo integralmente la imagen final del contenedor, ni se
+realizaron pruebas de carga destructivas, auditoria de infraestructura remota o
+revision del frontend. AXE/WCAG corresponde a la interfaz, no a esta API.
+Reconstruir el contenedor con --pull, desplegar detras de HTTPS, persistir Redis,
+actualizar el Java de instalaciones externas y rotar cualquier valor de ejemplo
+que se hubiera usado. Repetir el escaneo de dependencias con cada cambio.
+
+FUENTES PRIMARIAS
+https://spring.io/security/cve-2026-59273/
+https://adoptium.net/news/2026/11/temurin-november-2026-cspu-java4shell
+https://hub.docker.com/v2/repositories/library/eclipse-temurin/tags/21.0.13.1_2-jre-alpine
+https://osv.dev/
+https://github.com/gitleaks/gitleaks
+
+AMPLIACION — AVISOS MEND SOBRE DEPENDENCIAS TRANSITIVAS
+La revision inicial basada en OSV fue insuficiente para estos avisos. Se
+contrastaron con las notas de los fabricantes y se actualizaron las versiones
+en las propiedades administradas por Spring Boot de pom.xml, sin supresiones.
+
+Logback classic y core: 1.5.38 -> 1.6.8, ambos alineados con logback.version.
+Procedencia: spring-boot-starter-data-jpa -> spring-boot-starter ->
+spring-boot-starter-logging. Dependencia incluida en produccion.
+CVE-2026-19880: traversal en MDCBasedDiscriminator/SiftingAppender. La primera
+correccion 1.6.3 fue incompleta; 1.6.5 corrige tambien CVE-2026-104721.
+WS-2026-0188: denegacion de servicio mediante ciclos en eventos serializados
+recibidos por sockets, corregida desde 1.6.6 segun las notas de Logback.
+1.6.8 incluye ambas correcciones. No se encontro configuracion propia de
+SiftingAppender, MDCBasedDiscriminator ni receptores de eventos por socket.
+La ausencia de esas configuraciones reduce la aplicabilidad; no justifica
+conservar una version marcada como vulnerable.
+
+Commons Codec: 1.21.0 -> 1.23.0 mediante commons-codec.version.
+Procedencia observada: commons-compress -> commons-codec, con alcance test.
+CVE-2026-119078: el ejemplo de derivacion de claves Blake3 documentaba una
+semantica incorrecta. 1.23.0 corrige esa documentacion, no cambia doFinalize.
+Si una aplicacion repite doFinalize esperando claves distintas, actualizar
+la biblioteca no corrige ese codigo. Se busco Blake3 y doFinalize en src:
+no se encontro ningun uso en el codigo del proyecto.
+
+Validacion de esta ampliacion: mvn -B verify sobre una copia aislada del proyecto,
+BUILD SUCCESS, 75 pruebas, 0 fallos, 0 errores y 0 omitidas; JAR empaquetado.
+Se compararon hashes de pom.xml y todos los archivos de src para confirmar que
+la copia probada coincide con el directorio de trabajo. La primera ejecucion
+en el directorio compartido se invalido por cambios en los archivos compilados.
+El JAR contiene logback-classic-1.6.8.jar y logback-core-1.6.8.jar; Commons Codec
+no esta en BOOT-INF/lib porque tiene alcance test. OSV se repitio: 199 consultas,
+199 respuestas, sin avisos en esa fuente; no sustituye los avisos de Mend.
+Evidencias: target/security-mend-isolated-verify.log, target/security-dependencies.txt,
+target/security-osv.json, target/security-mend-fixes-osv-retry.log y contenido
+BOOT-INF/lib del JAR empaquetado en la copia aislada.
+No se ejecuto el plugin Mend del IDE; su resultado requiere recargar el proyecto
+Maven y repetir su analisis con el arbol actualizado.
+
+Fuentes primarias adicionales:
+https://logback.qos.ch/news.html
+https://commons.apache.org/proper/commons-codec/changes.html
+https://lists.apache.org/thread/ol71kdgopfxwlxgqmkd0jrfcw05wdq5z

@@ -7,4 +7,6 @@ public interface AccessTokenService {
 	String generate(User user);
 
 	long expirationSeconds();
+
+	void revoke(String token);
 }

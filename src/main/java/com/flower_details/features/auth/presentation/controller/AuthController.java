@@ -9,6 +9,8 @@ import com.flower_details.features.auth.presentation.dto.request.RegisterCustome
 import com.flower_details.features.auth.presentation.dto.response.AuthResponse;
 import com.flower_details.features.auth.presentation.dto.response.CsrfTokenResponse;
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
+import com.flower_details.features.auth.application.service.AccessTokenService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -28,6 +30,7 @@ class AuthController {
 	private final RegisterCustomerUseCase registerCustomerUseCase;
 	private final LoginUseCase loginUseCase;
 	private final AuthCookieManager authCookieManager;
+	private final AccessTokenService accessTokenService;
 
 	@GetMapping("/csrf")
 	CsrfTokenResponse csrf(CsrfToken csrfToken) {
@@ -57,7 +60,13 @@ class AuthController {
 	}
 
 	@PostMapping("/logout")
-	ResponseEntity<Void> logout() {
+	ResponseEntity<Void> logout(HttpServletRequest request) {
+		String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
+		if (authorization != null && authorization.startsWith("Bearer ")) {
+			accessTokenService.revoke(authorization.substring(7));
+		} else {
+			authCookieManager.resolveAccessToken(request).ifPresent(accessTokenService::revoke);
+		}
 		return ResponseEntity.noContent()
 				.header(HttpHeaders.SET_COOKIE, authCookieManager.clearAccessTokenCookie().toString())
 				.build();
