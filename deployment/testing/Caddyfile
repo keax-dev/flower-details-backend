@@ -1,0 +1,8 @@
+{$TEST_DOMAIN} {
+    header Strict-Transport-Security "max-age=31536000"
+    reverse_proxy frontend:8081
+}
+
+http://{$TEST_DOMAIN} {
+    redir https://{$TEST_DOMAIN}:{$TEST_HTTPS_PORT}{uri} 308
+}

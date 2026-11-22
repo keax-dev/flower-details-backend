@@ -2,12 +2,14 @@ HELP.md
 .env
 .env.*
 !.env.example
+!.env.testing.example
 uploads/
 *.pem
 *.key
 *.p12
 *.pfx
 target/
+backups/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/

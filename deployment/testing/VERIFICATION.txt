@@ -1,0 +1,55 @@
+PREPARACION Y VALIDACION LOCAL DEL AMBIENTE TESTING
+Fecha: 2026-11-22 (America/Guayaquil)
+
+Destino previsto: VPS con Docker. Dominio, URLs publicas, DNS y despliegue real
+pendientes por decision del usuario. No se conecto ni modifico un VPS.
+
+Entorno validado:
+- Compose independiente flower-details-testing-smoke, con puertos solo loopback.
+- Frontend optimizado con Node 24.22.3 y Nginx sin root, filesystem de solo lectura.
+- Backend con perfil testing, compilador y runtime Temurin 21.0.13.1+2.
+- PostgreSQL 16 real, Flyway y Redis 7.4 real con contrasena y AOF.
+- HTTPS mediante Caddy con certificado interno para localhost. La excepcion de
+  confianza TLS se uso solamente en esta prueba local; el test del dominio
+  publico conserva validacion de certificados.
+
+Resultados aprobados:
+- Construccion de ambas imagenes Docker y validacion de Compose/Nginx/Caddy.
+- Arranque saludable; readiness de API incluye PostgreSQL y Redis.
+- Esquema creado por Flyway; la tabla users pertenece al rol de aplicacion.
+- Rol de aplicacion sin superusuario, creacion de bases ni gestion de roles.
+- Volumen de imagenes y temporal escribibles por el usuario flower sin root.
+- Flujo Playwright contra el despliegue real: registro, actualizaciones de
+  perfil, recarga, login/logout, JWT revocado, cookie Secure/HttpOnly/SameSite,
+  CSRF obligatorio y conservado entre operaciones, permisos de cliente.
+- Aprovisionamiento controlado del primer administrador mediante SQL.
+- Metricas HTTP, JVM, Hikari y Tomcat accesibles con ADMIN; sin sesion, 401.
+- Redireccion HTTP a HTTPS, HSTS, CSP, cabeceras y assets con hash cacheados.
+- .env, .git, fuentes, mapas y Actuator env no expuestos.
+- Swagger/OpenAPI con origen HTTPS correcto; Swagger agrega X-XSRF-TOKEN
+  automaticamente desde la cookie tras obtenerla.
+- Logs JSON, correlacion X-Request-Id, rutas sin query string y rotacion
+  Docker de tres archivos de 10 MiB por servicio.
+- Sin password generado por la autoconfiguracion de usuarios de Spring ni
+  nivel DEBUG en el perfil testing validado.
+- Generador de secretos: valores aleatorios, dominio pendiente, no sobrescribe
+  un archivo existente y .env.testing excluido de Git.
+- Controles de formato, ESLint y reglas de dependencias del frontend aprobados.
+
+Carga local de lectura (k6):
+- Duracion aproximada: 1 minuto; hasta 10 usuarios virtuales.
+- Catalogo y categorias sin productos reales; 656 solicitudes, 0 errores.
+- Latencia media 16.22 ms; p95 25.28 ms; maximo 310.36 ms.
+- Umbrales iniciales del script aprobados (errores <1%, p95 <800 ms).
+- Estos datos no predicen la capacidad del VPS: faltan datos representativos,
+  red publica, carga de escrituras, imagenes y concurrencia del negocio.
+
+Tras validar se retiran los contenedores y volumenes del proyecto smoke, con
+datos ficticios creados exclusivamente para esta prueba. No se usan ni borran
+datos de desarrollo o produccion. Los archivos locales de evidencias estan en
+flower-details-frontend/.security-audit/ y no se versionan.
+
+Para el VPS: seguir README.md de esta carpeta. El arranque exige TEST_DOMAIN
+y secretos propios. Mantener cerrados los puertos internos y conservar los
+volumenes PostgreSQL, Redis, imagenes y certificados. No habilitar dev/test,
+debug, bootstrap de desarrollo ni cookies inseguras para evitar configurar TLS.

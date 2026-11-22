@@ -45,6 +45,8 @@ Swagger UI se deshabilita automaticamente con el perfil `prod`. Para probar endp
 
 ## Ejecucion con Docker Compose
 
+Para desplegar **QA en un VPS**, usa [la guia de testing](deployment/testing/README.md) y `compose.testing.yaml`. Incluye frontend, HTTPS, PostgreSQL, Redis, recursos, logs y metricas. Dominio/URLs quedan pendientes de definir. El Compose descrito a continuacion corresponde a produccion.
+
 Docker Compose levanta la API con perfil `prod`, PostgreSQL 16 y Redis 7 con autenticacion. Configura un archivo local `.env` con las mismas claves de [`.env.example`](.env.example); `.env` no se versiona.
 
 ```powershell
