@@ -24,6 +24,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -230,22 +231,85 @@ class OrderApiIntegrationTests {
 				.andExpect(jsonPath("$.items").isEmpty());
 	}
 
+	@Test
+	void operatorSeesOwnAndGeneratedUnassignedOrdersButNotOrdersAssignedToAnotherOperatorOrCancelledUnassignedOrders() throws Exception {
+		String suffix = UUID.randomUUID().toString();
+		String contactName = "Visibilidad " + suffix;
+		Cookie customerCookie = registerCustomer("visibility-customer-" + suffix + "@flowerdetails.test");
+		Cookie otherCustomerCookie = registerCustomer("visibility-other-" + suffix + "@flowerdetails.test");
+		Cookie operatorCookie = createStaffAndLogin("visibility-operator-" + suffix + "@flowerdetails.test", UserRole.OPERATOR);
+		Cookie otherOperatorCookie = createStaffAndLogin("visibility-other-operator-" + suffix + "@flowerdetails.test", UserRole.OPERATOR);
+		CsrfTestToken csrf = CsrfTestToken.obtain(mockMvc);
+		Product product = createProduct(suffix, new BigDecimal("20.00"));
+
+		Long generatedOrderId = addToCartAndCreateOrder(customerCookie, csrf, product.id(), contactName);
+		Long ownOrderId = addToCartAndCreateOrder(customerCookie, csrf, product.id(), contactName);
+		Long otherOperatorOrderId = addToCartAndCreateOrder(otherCustomerCookie, csrf, product.id(), contactName);
+		Long cancelledOrderId = addToCartAndCreateOrder(customerCookie, csrf, product.id(), contactName);
+
+		mockMvc.perform(patch("/api/orders/{id}/assign", ownOrderId)
+				.cookie(operatorCookie, csrf.cookie())
+				.header(csrf.headerName(), csrf.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{}"))
+				.andExpect(status().isOk());
+		mockMvc.perform(patch("/api/orders/{id}/assign", otherOperatorOrderId)
+				.cookie(otherOperatorCookie, csrf.cookie())
+				.header(csrf.headerName(), csrf.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{}"))
+				.andExpect(status().isOk());
+		mockMvc.perform(patch("/api/orders/{id}/cancel", cancelledOrderId)
+				.cookie(customerCookie, csrf.cookie())
+				.header(csrf.headerName(), csrf.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"reason\":\"Pedido cancelado para prueba\"}"))
+				.andExpect(status().isNoContent());
+
+		MvcResult result = mockMvc.perform(get("/api/orders")
+				.cookie(operatorCookie)
+				.param("q", contactName))
+				.andExpect(status().isOk())
+				.andReturn();
+		List<Integer> visibleOrderIds = com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), "$.items[*].id");
+		assertThat(visibleOrderIds)
+				.contains(generatedOrderId.intValue(), ownOrderId.intValue())
+				.doesNotContain(otherOperatorOrderId.intValue(), cancelledOrderId.intValue());
+
+		mockMvc.perform(get("/api/orders/{id}", ownOrderId).cookie(operatorCookie))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.assignedOperator.name").value("Equipo Pedidos"))
+				.andExpect(jsonPath("$.assignedOperatorId").value(userRepository.findByEmail("visibility-operator-" + suffix + "@flowerdetails.test").orElseThrow().id()));
+		mockMvc.perform(get("/api/orders/{id}", otherOperatorOrderId).cookie(operatorCookie))
+				.andExpect(status().isNotFound());
+		mockMvc.perform(get("/api/orders/{id}", cancelledOrderId).cookie(operatorCookie))
+				.andExpect(status().isNotFound());
+	}
+
 	private Long addToCartAndCreateOrder(Cookie customerCookie, CsrfTestToken csrfToken, Long productId) throws Exception {
+		return addToCartAndCreateOrder(customerCookie, csrfToken, productId, "Cliente Pedidos");
+	}
+
+	private Long addToCartAndCreateOrder(Cookie customerCookie, CsrfTestToken csrfToken, Long productId, String contactName) throws Exception {
 		mockMvc.perform(post("/api/cart/items")
 						.cookie(customerCookie, csrfToken.cookie())
 						.header(csrfToken.headerName(), csrfToken.token())
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"productId\":%d,\"quantity\":1}".formatted(productId)))
 				.andExpect(status().isCreated());
-		return createOrder(customerCookie, csrfToken);
+		return createOrder(customerCookie, csrfToken, contactName);
 	}
 
 	private Long createOrder(Cookie customerCookie, CsrfTestToken csrfToken) throws Exception {
+		return createOrder(customerCookie, csrfToken, "Cliente Pedidos");
+	}
+
+	private Long createOrder(Cookie customerCookie, CsrfTestToken csrfToken, String contactName) throws Exception {
 		MvcResult result = mockMvc.perform(post("/api/orders")
 						.cookie(customerCookie, csrfToken.cookie())
 						.header(csrfToken.headerName(), csrfToken.token())
 						.contentType(MediaType.APPLICATION_JSON)
-						.content(orderPayload()))
+						.content(orderPayload(contactName)))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.status").value("GENERATED"))
 				.andExpect(jsonPath("$.items.length()").value(1))
@@ -311,15 +375,19 @@ class OrderApiIntegrationTests {
 	}
 
 	private static String orderPayload() {
+		return orderPayload("Cliente Pedidos");
+	}
+
+	private static String orderPayload(String contactName) {
 		return """
 				{
 				  "fulfillmentType": "PICKUP",
-				  "contactName": "Cliente Pedidos",
+				  "contactName": "%s",
 				  "contactPhone": "0999999999",
 				  "additionalInstructions": "Entregar con tarjeta",
 				  "termsAccepted": true,
 				  "termsVersion": "2026-10-22"
 				}
-				""";
+				""".formatted(contactName);
 	}
 }

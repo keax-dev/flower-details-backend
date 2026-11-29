@@ -57,7 +57,7 @@ class OrderController {
 			@AuthenticationPrincipal AuthenticatedUser principal,
 			@Valid @RequestBody CreateOrderRequest request
 	) {
-		return OrderResponse.from(createOrderUseCase.execute(principal.id(), request.toCommand()));
+		return OrderResponse.from(createOrderUseCase.execute(principal.id(), request.toCommand()), principal.role());
 	}
 
 	@GetMapping("/my")
@@ -76,13 +76,14 @@ class OrderController {
 	) {
 		return PageResponse.from(
 				retrieveOrdersUseCase.mine(principal.id(), orderCriteria(q, null, null, status, fulfillmentType, createdFrom, createdTo, sortBy, direction), new PageRequest(page, size)),
-				OrderResponse::from
+				view -> OrderResponse.from(view, principal.role())
 		);
 	}
 
 	@GetMapping
 	@PreAuthorize("hasAnyRole('ADMIN','OPERATOR')")
 	PageResponse<OrderResponse> all(
+			@AuthenticationPrincipal AuthenticatedUser principal,
 			@RequestParam(defaultValue = "0") @PositiveOrZero int page,
 			@RequestParam(defaultValue = "20") @Positive @Max(100) int size,
 			@RequestParam(required = false) String q,
@@ -96,15 +97,20 @@ class OrderController {
 			@RequestParam(defaultValue = "desc") String direction
 	) {
 		return PageResponse.from(
-				retrieveOrdersUseCase.all(orderCriteria(q, customerId, operatorId, status, fulfillmentType, createdFrom, createdTo, sortBy, direction), new PageRequest(page, size)),
-				OrderResponse::from
+				retrieveOrdersUseCase.all(
+						principal.id(),
+						principal.role(),
+						orderCriteria(q, customerId, operatorId, status, fulfillmentType, createdFrom, createdTo, sortBy, direction),
+						new PageRequest(page, size)
+				),
+				view -> OrderResponse.from(view, principal.role())
 		);
 	}
 
 	@GetMapping("/{id}")
 	@PreAuthorize("hasAnyRole('CUSTOMER','ADMIN','OPERATOR')")
 	OrderResponse get(@PathVariable Long id, @AuthenticationPrincipal AuthenticatedUser principal) {
-		return OrderResponse.from(retrieveOrdersUseCase.byId(id, principal.id(), principal.role()));
+		return OrderResponse.from(retrieveOrdersUseCase.byId(id, principal.id(), principal.role()), principal.role());
 	}
 
 	@GetMapping("/{id}/audit")
@@ -123,7 +129,7 @@ class OrderController {
 			@AuthenticationPrincipal AuthenticatedUser principal,
 			@Valid @RequestBody AssignOrderRequest request
 	) {
-		return OrderResponse.from(patchOrderAssignmentUseCase.execute(id, principal.id(), principal.role(), request.operatorId()));
+		return OrderResponse.from(patchOrderAssignmentUseCase.execute(id, principal.id(), principal.role(), request.operatorId()), principal.role());
 	}
 
 	@PatchMapping("/{id}/status")
@@ -133,7 +139,7 @@ class OrderController {
 			@AuthenticationPrincipal AuthenticatedUser principal,
 			@Valid @RequestBody ChangeOrderStatusRequest request
 	) {
-		return OrderResponse.from(patchOrderStatusUseCase.execute(id, principal.id(), principal.role(), request.status()));
+		return OrderResponse.from(patchOrderStatusUseCase.execute(id, principal.id(), principal.role(), request.status()), principal.role());
 	}
 
 	@PatchMapping("/{id}/cancel")

@@ -9,6 +9,7 @@ public record OrderSearchCriteria(
 		String query,
 		Long customerId,
 		Long operatorId,
+		Long visibleToOperatorId,
 		OrderStatus status,
 		FulfillmentType fulfillmentType,
 		LocalDate createdFrom,
@@ -21,6 +22,7 @@ public record OrderSearchCriteria(
 		query = normalizeQuery(query);
 		if (customerId != null && customerId < 1) throw new DomainException("El cliente debe ser valido");
 		if (operatorId != null && operatorId < 1) throw new DomainException("El operador debe ser valido");
+		if (visibleToOperatorId != null && visibleToOperatorId < 1) throw new DomainException("El operador visible debe ser valido");
 		if (createdFrom != null && createdTo != null && createdFrom.isAfter(createdTo)) {
 			throw new DomainException("La fecha inicial no puede ser posterior a la fecha final");
 		}

@@ -14,6 +14,7 @@ public record OrderView(
 		String orderNumber,
 		Long customerId,
 		Long assignedOperatorId,
+		AssignedOperatorView assignedOperator,
 		OrderStatus status,
 		FulfillmentType fulfillmentType,
 		BigDecimal total,
@@ -33,11 +34,16 @@ public record OrderView(
 ) {
 
 	public static OrderView from(Order order, List<OrderItem> items) {
+		return from(order, items, null);
+	}
+
+	public static OrderView from(Order order, List<OrderItem> items, AssignedOperatorView assignedOperator) {
 		return new OrderView(
 				order.id(),
 				order.orderNumber(),
 				order.customerId(),
 				order.assignedOperatorId(),
+				assignedOperator,
 				order.status(),
 				order.fulfillmentType(),
 				order.total(),

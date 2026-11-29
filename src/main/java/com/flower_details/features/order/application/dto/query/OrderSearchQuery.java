@@ -23,14 +23,23 @@ public record OrderSearchQuery(
 ) {
 
 	public OrderSearchCriteria toCriteria() {
-		return toCriteriaForCustomer(customerId);
+		return toCriteria(customerId, operatorId, null);
 	}
 
 	public OrderSearchCriteria toCriteriaForCustomer(Long customerId) {
+		return toCriteria(customerId, operatorId, null);
+	}
+
+	public OrderSearchCriteria toCriteriaForOperator(Long operatorId) {
+		return toCriteria(customerId, null, operatorId);
+	}
+
+	private OrderSearchCriteria toCriteria(Long customerId, Long operatorId, Long visibleToOperatorId) {
 		return new OrderSearchCriteria(
 				query,
 				customerId,
 				operatorId,
+				visibleToOperatorId,
 				status,
 				fulfillmentType,
 				createdFrom,

@@ -3,6 +3,7 @@ package com.flower_details.features.order.presentation.dto.response;
 import com.flower_details.features.order.application.dto.view.OrderView;
 import com.flower_details.features.order.domain.model.FulfillmentType;
 import com.flower_details.features.order.domain.model.OrderStatus;
+import com.flower_details.features.users.domain.model.UserRole;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -13,6 +14,7 @@ public record OrderResponse(
 		String orderNumber,
 		Long customerId,
 		Long assignedOperatorId,
+		AssignedOperatorResponse assignedOperator,
 		OrderStatus status,
 		FulfillmentType fulfillmentType,
 		BigDecimal total,
@@ -31,12 +33,13 @@ public record OrderResponse(
 		List<OrderItemResponse> items
 ) {
 
-	public static OrderResponse from(OrderView view) {
+	public static OrderResponse from(OrderView view, UserRole viewerRole) {
 		return new OrderResponse(
 				view.id(),
 				view.orderNumber(),
 				view.customerId(),
 				view.assignedOperatorId(),
+				view.assignedOperator() == null ? null : AssignedOperatorResponse.from(view.assignedOperator(), viewerRole),
 				view.status(),
 				view.fulfillmentType(),
 				view.total(),

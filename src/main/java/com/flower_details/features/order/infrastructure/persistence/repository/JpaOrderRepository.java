@@ -2,6 +2,7 @@ package com.flower_details.features.order.infrastructure.persistence.repository;
 import com.flower_details.features.order.domain.model.Order;
 import com.flower_details.features.order.domain.model.OrderSearchCriteria;
 import com.flower_details.features.order.domain.model.OrderSortField;
+import com.flower_details.features.order.domain.model.OrderStatus;
 import com.flower_details.features.order.domain.repository.OrderRepository;
 import com.flower_details.features.order.infrastructure.persistence.entity.OrderJpaEntity;
 import com.flower_details.features.order.infrastructure.persistence.mapper.OrderPersistenceMapper;
@@ -22,6 +23,8 @@ import java.util.Locale;
 import java.time.ZoneId;
 
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
 
 @Repository
 @RequiredArgsConstructor
@@ -55,11 +58,23 @@ class JpaOrderRepository implements OrderRepository {
 	private Specification<OrderJpaEntity> specification(OrderSearchCriteria criteria) {
 		return (root, query, builder) -> {
 			List<Predicate> predicates = new ArrayList<>();
+			Join<OrderJpaEntity, UserJpaEntity> assignedOperator = null;
 			if (criteria.customerId() != null) {
 				predicates.add(builder.equal(root.get("customer").get("id"), criteria.customerId()));
 			}
-			if (criteria.operatorId() != null) {
-				predicates.add(builder.equal(root.get("assignedOperator").get("id"), criteria.operatorId()));
+			if (criteria.visibleToOperatorId() != null) {
+				assignedOperator = root.join("assignedOperator", JoinType.LEFT);
+				predicates.add(builder.or(
+						builder.equal(assignedOperator.get("id"), criteria.visibleToOperatorId()),
+						builder.and(
+								builder.isNull(assignedOperator.get("id")),
+								builder.equal(root.get("status"), OrderStatus.GENERATED)
+						)
+				));
+			}
+			else if (criteria.operatorId() != null) {
+				assignedOperator = root.join("assignedOperator", JoinType.LEFT);
+				predicates.add(builder.equal(assignedOperator.get("id"), criteria.operatorId()));
 			}
 			if (criteria.status() != null) {
 				predicates.add(builder.equal(root.get("status"), criteria.status()));
