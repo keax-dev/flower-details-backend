@@ -1,0 +1,77 @@
+FLOWER DETAILS - DESPLIEGUE DE TEST EN LIGHTSAIL
+Fecha: 2026-11-22
+URL publica: https://18.119.160.98
+
+CODIGO Y ARQUITECTURA
+- Backend: commit 9e41114, perfil testing; Java Temurin 21.0.13.1+2.
+- Assets Angular: commit 0b45aaf, compilacion de produccion sin sourcemaps.
+- Imagenes auxiliares y configuracion: deployment/testing/lightsail/.
+- Nginx 1.30.7 termina TLS y reenvia al Nginx frontend; API/DB/Redis privados.
+- PostgreSQL 16.16; Redis 7.4.12; Certbot 5.10.0; Docker Engine 29.10.0.
+- Secretos exclusivos de QA generados en servidor; .env.testing fuera de Git.
+- SSH exige clave y permite cualquier IP; puerto 22 no se cerro.
+
+VERIFICACIONES FUNCIONALES Y DE SEGURIDAD
+- HTTPS publico validado sin omitir la validacion del certificado.
+- Certificado Let's Encrypt para IP, perfil shortlived; expira 2026-11-29.
+- Renovacion ACME con imagen Certbot final: dry-run publico exitoso.
+- Cinco servicios saludables; sintaxis Nginx gateway y frontend correcta.
+- Registro, login, perfil, actualizaciones consecutivas y recarga: correctos.
+- Prueba Playwright final contra el VPS: 1 passed (43.9s).
+- Cookie de acceso Secure, HttpOnly y SameSite=Lax; JWT ausente de web storage.
+- Actualizaciones consecutivas no requieren GET CSRF antes de cada escritura.
+- Logout revoca el JWT; su reutilizacion devuelve 401.
+- Escritura sin CSRF: 403; perfil invalido: 400; cliente en administracion: 403.
+- Carrito: POST 201 tres veces, cantidades 1/2/3 y totales 11/22/33.
+- Carrito: PUT 200 a cantidad 4 y total 44; DELETE 204 y carrito vacio.
+- Subida HTML rechazada con 400; descripcion HTML peligrosa saneada.
+- CORS no refleja origen ajeno. Cabeceras CSP, HSTS, DENY y nosniff presentes.
+- Archivos .env/.git, fuentes, package.json y mapas: 404.
+- Metricas anonimas: 401; cliente sin permisos: 403; ADMIN temporal: 200.
+- Rate limit login: diez 401 seguidos de 429 con Retry-After. Se ejecuto desde
+  el propio VPS, sin bloquear la IP del operador.
+- Fixtures: producto/categoria eliminados; sesion ADMIN temporal revocada,
+  cuenta temporal devuelta a CUSTOMER e inactivada. No se crea ADMIN por defecto.
+
+DEPENDENCIAS E IMAGENES
+- npm audit incluyendo desarrollo: 0 vulnerabilidades conocidas.
+- Trivy, base actualizada el dia del despliegue, analisis OS y bibliotecas:
+  backend 0 HIGH/CRITICAL; frontend 0; Nginx 0; PostgreSQL 0; Redis 0; Certbot 0.
+- Hallazgos iniciales: libxml2 pendiente de parche en imagenes oficiales,
+  runtime Go antiguo de gosu, paquetes Python e inventarios embebidos antiguos.
+- Se actualizo Alpine, incluido libxml2 >= 2.13.9-r3; PostgreSQL usa su-exec
+  del repositorio Alpine en lugar del gosu anterior.
+- Certbot: msgpack 1.2.3, setuptools 84.2.1, urllib3 2.8.0; pip check correcto.
+  Se retiraron pip/uv por no necesitarse en runtime, junto con SBOMs obsoletos.
+- No hay supresiones de CVEs ni exclusiones de analizadores en el escaneo final.
+- El resultado se limita a vulnerabilidades altas/criticas conocidas en la fecha;
+  no equivale a garantizar ausencia absoluta de vulnerabilidades.
+- JSON completos: /opt/flower-details/security-reports/ en el VPS.
+- La comprobacion final compara tambien los IDs de las seis imagenes con los
+  IDs analizados: no se aceptan informes de una imagen anterior con el mismo tag.
+
+OPERACION
+- Limites: API 512 MiB, PostgreSQL 192 MiB, Redis 64 MiB, cada Nginx 48 MiB.
+- API: Hikari 1-5; Tomcat 24 hilos/128 conexiones; heap hasta 45% del limite.
+- Swap 2 GiB, swappiness 10. Instancia: 2 vCPU/909 MiB RAM/38 GiB disco.
+- Logs JSON sin cookies/tokens/cuerpos; rotacion 3 x 10 MiB por servicio.
+- Timers: salud cada 5 min, renovacion cada 6 h y backup diario 03:15 UTC.
+- Backup: PostgreSQL, uploads, Redis, env y TLS; permisos root y retencion 7 dias.
+- Backup PostgreSQL restaurado correctamente en base temporal aislada;
+  se verificaron ocho migraciones y se elimino la base temporal.
+- Actualizaciones del SO instaladas y VPS reiniciado. Los cinco contenedores
+  arrancaron automaticamente y recuperaron estado healthy; HTTPS/health correcto.
+- Tras reiniciar: API sin OOM ni reinicios de proceso; swap activa, disco 31%
+  ocupado y los tres timers activos. IP publica conservada.
+- Verificacion SQL: contrasenas BCrypt, rol de API sin superusuario/CREATEDB/
+  CREATEROLE y cero ADMIN activos. API ejecutada como UID 100, sin root.
+- Permisos: .env.testing 600; directorios shared y backups 700.
+
+LIMITES Y ACCIONES DEL OPERADOR
+- Entorno funcional de QA; no se ha certificado capacidad de carga sostenida.
+- Para mas concurrencia, ampliar RAM y medir con datos representativos.
+- Verificar en AWS que la IP publica este asociada como IP estatica.
+- Backups locales: falta destino externo/cifrado de copias fuera del VPS.
+- Comprobaciones en systemd/journal; falta un canal externo de alertas.
+- Registrar cuenta propia y promoverla por SSH para crear el primer ADMIN.
+- No se modifico ni desplego produccion.

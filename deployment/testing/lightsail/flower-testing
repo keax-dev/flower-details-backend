@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Installed as /usr/local/sbin/flower-testing. Run through sudo.
+set -euo pipefail
+cd /opt/flower-details/flower-details-backend
+exec docker compose --env-file .env.testing -f compose.testing.yaml -f deployment/testing/lightsail/compose.yaml "$@"

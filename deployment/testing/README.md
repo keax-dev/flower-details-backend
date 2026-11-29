@@ -1,6 +1,6 @@
 # Ambiente de test en VPS
 
-Estado: configuracion preparada; **dominio y URLs pendientes**. No se ha desplegado en un VPS. Usa el perfil `testing` con PostgreSQL y Redis reales. El perfil `test` con H2 se reserva para pruebas automatizadas.
+Para el VPS AWS actual, consultar [el despliegue Lightsail con Nginx e IP publica](lightsail/README.md). Esta guia conserva la configuracion generica para un VPS con dominio y Caddy. Ambos usan el perfil `testing` con PostgreSQL y Redis reales. El perfil `test` con H2 se reserva para pruebas automatizadas.
 
 ## Arquitectura y requisitos
 
